@@ -28,7 +28,27 @@ async function api(path, opts = {}) {
   return res.json();
 }
 
-function toast(msg) { alert(msg); }
+// Messages appear in a banner inside the page (pop-up alerts are unreliable in the desktop window).
+function toast(msg, kind = "error") {
+  const bar = $("#banner");
+  bar.className = `banner ${kind}`;
+  bar.innerHTML = `<span>${esc(msg)}</span><button class="small" aria-label="Dismiss">Close</button>`;
+  bar.querySelector("button").onclick = () => bar.classList.add("hidden");
+  bar.classList.remove("hidden");
+  if (kind !== "error") setTimeout(() => bar.classList.add("hidden"), 5000);
+}
+
+function reportError(message, detail = "") {
+  toast(`Something went wrong in the interface: ${message}`);
+  fetch("/api/client-log", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: String(message), detail: String(detail) }) }).catch(() => {});
+}
+window.addEventListener("error", (e) => reportError(e.message, `${e.filename}:${e.lineno} ${e.error?.stack || ""}`));
+window.addEventListener("unhandledrejection", (e) => reportError(e.reason?.message || String(e.reason), e.reason?.stack || ""));
+
+// Dropping a file anywhere must not navigate the window away from the app.
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => e.preventDefault());
 
 // ---------------------------------------------------------------- meta / caps
 
@@ -100,6 +120,7 @@ async function loadProjects() {
 }
 
 async function openProject(pid) {
+  $("#banner").classList.add("hidden");
   state.project = await api(`/api/projects/${pid}`);
   location.hash = pid;
   renderProject();
@@ -149,19 +170,26 @@ function renderProject(keepForm) {
   const a = p.analysis;
   const main = $("#main");
   const busy = ["queued", "analysing"].includes(p.status);
+  const sketch = p.kind === "sketch";
   let html = `<section class="card">
-    <div class="take-head"><h1>${esc(p.name)} <span class="pill">${p.kind}</span></h1>
+    <div class="take-head"><h1>${esc(p.name)} <span class="pill">${sketch ? "from a prompt" : p.kind}</span></h1>
       <div class="actions" style="margin:0">
-        <button class="small" id="btn-reanalyse">Re-analyse</button>
+        ${sketch ? "" : `<button class="small" id="btn-reanalyse">Re-analyse</button>`}
         <button class="small danger" id="btn-delete">Delete project</button></div></div>`;
   if (p.reference?.wav || p.reference?.file) html += `<audio controls preload="none" src="${fileUrl(p.id, p.reference.wav || p.reference.file)}"></audio>`;
   if (busy) html += progressBox(p.job, "Analysing…");
   if (p.status === "error") html += `<p class="error">${esc(p.error)}</p>`;
-  if (a) html += analysisHtml(p);
+  if (a && !sketch) html += analysisHtml(p);
+  if (sketch) html += `<div class="stats">
+      <div class="stat"><div class="k">Tempo</div><div class="v">${a.bpm} <small>BPM</small></div></div>
+      <div class="stat"><div class="k">Key</div><div class="v">${esc(a.key)}</div></div>
+      <div class="stat"><div class="k">Time</div><div class="v">${a.time_sig.join("/")}</div></div>
+      <div class="stat"><div class="k">Guitar tuning</div><div class="v" style="font-size:13px">${esc(tuningLabel(p.settings?.tuning))}</div></div></div>
+    ${p.settings?.style ? `<div class="kv"><b>Idea</b>${esc(p.settings.style)}</div>` : ""}`;
   html += `</section>`;
 
   if (p.status === "ready") {
-    html += referenceTabHtml(p);
+    if (!sketch) html += referenceTabHtml(p);
     html += `<section class="card" id="create">${createHtml(p)}</section>`;
     html += `<section class="card"><h2>Takes</h2><div class="takes">${p.takes.length ? p.takes.map((t) => takeHtml(p, t)).join("") : `<p class="muted">Nothing yet. Compose or generate above.</p>`}</div></section>`;
   }
@@ -272,7 +300,11 @@ function createHtml(p) {
   const nBars = p.n_bars || 4;
   const gens = state.meta.generators;
   const claude = state.meta.capabilities.claude;
+  const sketch = p.kind === "sketch";
   const common = `
+    <label class="wide">Describe the music you want
+      <textarea name="style" rows="3" placeholder="e.g. dark post-rock, slow build, reverb-heavy clean guitars, palm-muted verse, big open chorus">${esc(f.style ?? (s.style || ""))}</textarea></label>
+    <p class="help">Used as the prompt for AI audio models and by the Claude composer. The built-in composer works from the settings below.</p>
     <h3>Instruments</h3>${instrumentChecks(selected)}
     <div class="grid-form">
       <label>Tempo (BPM) <input type="number" step="0.1" name="bpm" value="${bpm}"></label>
@@ -282,21 +314,20 @@ function createHtml(p) {
       <label>Take name <input type="text" name="name" value="" placeholder="Optional"></label>
     </div>`;
   const compose = `
-    <p class="help">Writes the parts as notes first, so tabs are exact and every guitar and bass part is checked for playability, then turns them into audio (each instrument is its own stem).</p>
+    <p class="help">${sketch ? "With no reference, the built-in composer invents a riff in your key and tempo; Claude follows your description. " : ""}Writes the parts as notes first, so tabs are exact and every guitar and bass part is checked for playability, then turns them into audio (each instrument is its own stem).</p>
     <div class="grid-form">
       <label>Composer <select name="engine"><option value="rules">Built-in (instant, free)</option><option value="claude"${claude ? "" : " disabled"}${f.engine === "claude" ? " selected" : ""}>Claude${claude ? "" : " (not set up)"}</option></select></label>
-      <label>What to write <select name="mode">
+      <label${sketch ? ' class="hidden"' : ""}>What to write <select name="mode">
         <option value="continuation"${f.mode === "continuation" ? " selected" : ""}>Continue the riff</option>
         <option value="variation"${f.mode === "variation" ? " selected" : ""}>Variation of the riff</option>
         <option value="new_section"${f.mode === "new_section" ? " selected" : ""}>New contrasting section</option></select></label>
       <label>Length (bars) <input type="number" name="bars" min="1" max="64" value="${f.bars || 8}"></label>
-      <label>Seed: from bar <input type="number" name="seed_from" min="1" max="${nBars}" value="${f.seed_from || 1}"></label>
-      <label>to bar <input type="number" name="seed_to" min="1" max="${nBars}" value="${f.seed_to || Math.min(4, nBars)}"></label>
+      ${sketch ? "" : `<label>Seed: from bar <input type="number" name="seed_from" min="1" max="${nBars}" value="${f.seed_from || 1}"></label>
+      <label>to bar <input type="number" name="seed_to" min="1" max="${nBars}" value="${f.seed_to || Math.min(4, nBars)}"></label>`}
       <label>Guitar tuning <select name="tuning">${tuningOptions("guitar", f.tuning || s.tuning || "auto")}</select></label>
       <label>Bass tuning <select name="bass_tuning">${tuningOptions("bass", f.bass_tuning || s.bass_tuning || "auto")}</select></label>
       <label>Random seed <input type="number" name="random_seed" placeholder="random" value="${f.random_seed ?? ""}"></label>
-      <label class="check"><input type="checkbox" name="follow_reference_chords"${f.follow_reference_chords === false ? "" : " checked"}> Follow the reference's chords</label>
-      <label class="wide">Style notes (used by Claude) <textarea name="style" placeholder="e.g. sparse and moody, palm-muted verse, open chords in the chorus">${esc(f.style || "")}</textarea></label>
+      ${sketch ? "" : `<label class="check"><input type="checkbox" name="follow_reference_chords"${f.follow_reference_chords === false ? "" : " checked"}> Follow the reference's chords</label>`}
     </div>
     <button class="primary" id="btn-compose">Compose</button>`;
   const genOptions = gens.map((g) => `<option value="${g.id}"${g.available ? "" : " disabled"}${f.model === g.id ? " selected" : ""}>${esc(g.label)}${g.available ? "" : " - " + esc(g.reason)}</option>`).join("");
@@ -305,15 +336,14 @@ function createHtml(p) {
     <div class="grid-form">
       <label class="wide">Model <select name="model">${genOptions}</select></label>
       <label>Duration (s) <input type="number" name="duration" min="5" max="300" value="${f.duration || 30}"></label>
-      <label class="check"><input type="checkbox" name="use_reference"${f.use_reference === false ? "" : " checked"}> Use the reference audio as a style guide</label>
-      <label>How far from the reference <input type="range" name="strength" min="0.1" max="1" step="0.05" value="${f.strength || 0.6}"></label>
+      ${sketch ? "" : `<label class="check"><input type="checkbox" name="use_reference"${f.use_reference === false ? "" : " checked"}> Use the reference audio as a style guide</label>
+      <label>How far from the reference <input type="range" name="strength" min="0.1" max="1" step="0.05" value="${f.strength || 0.6}"></label>`}
       <label class="check"><input type="checkbox" name="fix_tempo"${f.fix_tempo === false ? "" : " checked"}> Fix the tempo if it drifts</label>
       <label>Tab tuning <select name="gen_tuning">${tuningOptions("guitar", f.gen_tuning || s.tuning || "auto")}</select></label>
-      <label class="wide">Style description <textarea name="gen_style" placeholder="e.g. dark post-rock, slow build, reverb-heavy clean guitars">${esc(f.gen_style || "")}</textarea></label>
     </div>
     <p class="help" id="gen-note"></p>
     <button class="primary" id="btn-generate"${gens.some((g) => g.available) ? "" : " disabled"}>Generate</button>`;
-  return `<h2>Create from this reference</h2>
+  return `<h2>${sketch ? "Create" : "Create from this reference"}</h2>
     <div class="tabs"><button data-tab="compose" class="${state.createTab === "compose" ? "active" : ""}">Compose (notes first)</button>
       <button data-tab="generate" class="${state.createTab === "generate" ? "active" : ""}">Generate audio (AI model)</button></div>
     <form id="create-form">${common}
@@ -328,7 +358,9 @@ function captureCreateForm() {
   const fd = new FormData(form);
   const v = Object.fromEntries(fd.entries());
   v.instruments = fd.getAll("instruments");
-  for (const name of ["follow_reference_chords", "use_reference", "fix_tempo"]) v[name] = !!form.elements[name]?.checked;
+  for (const name of ["follow_reference_chords", "use_reference", "fix_tempo"]) {
+    if (form.elements[name]) v[name] = form.elements[name].checked;
+  }
   state.form[state.project.id] = v;
   return v;
 }
@@ -443,7 +475,7 @@ function bindProject(keepForm) {
     const updateGenNote = () => {
       const g = state.meta.generators.find((x) => x.id === form.model.value);
       $("#gen-note").textContent = g ? g.notes : "";
-      form.use_reference.disabled = !(g && g.uses_reference_audio);
+      if (form.use_reference) form.use_reference.disabled = !(g && g.uses_reference_audio);
     };
     form.model?.addEventListener("change", updateGenNote);
     if (form.model) updateGenNote();
@@ -493,9 +525,10 @@ async function submitCompose() {
   const form = $("#create-form");
   try {
     const { v, base } = commonCreateParams(form);
+    const sketch = state.project.kind === "sketch";
     const body = {
-      ...base, engine: v.engine, mode: v.mode, bars: parseInt(v.bars, 10),
-      seed_bars: [parseInt(v.seed_from, 10), parseInt(v.seed_to, 10)],
+      ...base, engine: v.engine, mode: sketch ? "new_section" : v.mode, bars: parseInt(v.bars, 10),
+      seed_bars: sketch ? null : [parseInt(v.seed_from, 10), parseInt(v.seed_to, 10)], use_seed: !sketch,
       tuning: readTuning(form.tuning), bass_tuning: readTuning(form.bass_tuning),
       follow_reference_chords: v.follow_reference_chords, style: v.style,
       random_seed: v.random_seed === "" ? null : parseInt(v.random_seed, 10),
@@ -512,7 +545,7 @@ async function submitGenerate() {
     const { v, base } = commonCreateParams(form);
     const body = {
       ...base, model: v.model, duration: parseFloat(v.duration), use_reference: v.use_reference,
-      strength: parseFloat(v.strength), fix_tempo: v.fix_tempo, tuning: readTuning(form.gen_tuning), style: v.gen_style,
+      strength: parseFloat(v.strength || "0.6"), fix_tempo: v.fix_tempo, tuning: readTuning(form.gen_tuning), style: v.style,
     };
     if (typeof body.tuning === "object") throw new Error("Custom tunings are only supported for compose takes and the reference for now");
     const { job } = await api(`/api/projects/${state.project.id}/generate`, { method: "POST", body });
@@ -569,6 +602,8 @@ function openTab(pid, rel, title) {
 
 function bindUpload() {
   const drop = $("#drop"), file = $("#file"), text = $("#drop-text");
+  drop.addEventListener("click", (e) => { if (e.target !== file) { e.preventDefault(); file.click(); } });
+  drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); file.click(); } });
   const show = () => { text.textContent = file.files[0] ? file.files[0].name : "Drop a song or riff here, or click to choose"; };
   file.addEventListener("change", show);
   ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
@@ -602,11 +637,51 @@ function bindUpload() {
   });
 }
 
+function bindNewProjectTabs() {
+  document.querySelectorAll("[data-newtab]").forEach((b) => b.addEventListener("click", () => showNewTab(b.dataset.newtab)));
+  fillTuningSelect($("#sketch-tuning"), "standard", "guitar");
+  $("#sketch-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const btn = f.querySelector("button[type=submit]");
+    try {
+      const body = {
+        name: f.name.value.trim(), description: f.description.value.trim(), bpm: parseFloat(f.bpm.value),
+        key: f.key.value.trim() || "E minor", time_sig: parseTimeSig(f.time_sig.value),
+        tuning: readTuning(f.tuning), capo: parseInt(f.capo.value || "0", 10),
+      };
+      if (body.tuning === "auto") body.tuning = "standard";
+      btn.disabled = true;
+      const proj = await api("/api/projects/sketch", { method: "POST", body });
+      f.reset();
+      await loadProjects();
+      await openProject(proj.id);
+      $("#create")?.scrollIntoView({ behavior: "smooth" });
+    } catch (err) { toast(err.message); }
+    finally { btn.disabled = false; }
+  });
+}
+
+function showNewTab(which) {
+  document.querySelectorAll("[data-newtab]").forEach((x) => x.classList.toggle("active", x.dataset.newtab === which));
+  $("#upload-form").classList.toggle("hidden", which !== "upload");
+  $("#sketch-form").classList.toggle("hidden", which !== "prompt");
+}
+
 // ---------------------------------------------------------------- boot
 
 (async function boot() {
-  try { await loadMeta(); } catch (e) { $("#main").innerHTML = `<p class="error">Could not reach the server: ${esc(e.message)}</p>`; return; }
+  try { await loadMeta(); } catch (e) {
+    $("#main").innerHTML = `<section class="card"><p class="error">Could not reach the app's server: ${esc(e.message)}</p>
+      <p class="muted">Quit Riffsmith and open it again. If this keeps happening, send the end of ~/Library/Logs/Riffsmith.log.</p></section>`;
+    return;
+  }
   bindUpload();
+  bindNewProjectTabs();
+  document.querySelectorAll("[data-start]").forEach((b) => b.addEventListener("click", () => {
+    showNewTab(b.dataset.start);
+    (b.dataset.start === "prompt" ? $("#sketch-form [name=description]") : $("#drop")).focus();
+  }));
   await loadProjects();
   const pid = location.hash.slice(1);
   if (pid && state.projects.some((p) => p.id === pid)) openProject(pid);

@@ -13,15 +13,35 @@
     <div id="caps" class="caps"></div>
   </header>
 
+  <div id="banner" class="banner hidden"></div>
   <div class="layout">
     <aside class="sidebar">
       <section class="card">
-        <h2>New project from a reference</h2>
+        <h2>New project</h2>
+        <div class="tabs">
+          <button type="button" data-newtab="upload" class="active">From a song or riff</button>
+          <button type="button" data-newtab="prompt">From a prompt</button>
+        </div>
+        <form id="sketch-form" class="hidden">
+          <label>Describe the music
+            <textarea name="description" rows="4" placeholder="e.g. melancholic instrumental rock, clean arpeggios over a slow groove, builds into a heavy chorus"></textarea></label>
+          <label>Name <input type="text" name="name" placeholder="Optional"></label>
+          <div class="row">
+            <label class="narrow">BPM <input type="number" name="bpm" min="30" max="300" step="0.1" value="100"></label>
+            <label class="grow">Key <input type="text" name="key" value="E minor"></label>
+            <label class="narrow">Time <input type="text" name="time_sig" value="4/4"></label>
+          </div>
+          <div class="row">
+            <label class="grow">Guitar tuning <select name="tuning" id="sketch-tuning"></select></label>
+            <label class="narrow">Capo <input type="number" name="capo" min="0" max="12" value="0"></label>
+          </div>
+          <button type="submit" class="primary">Start</button>
+        </form>
         <form id="upload-form">
-          <label class="drop" id="drop">
-            <input type="file" id="file" name="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.aiff,.ogg" required>
+          <div class="drop" id="drop" tabindex="0" role="button">
+            <input type="file" id="file" name="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.aiff,.ogg">
             <span id="drop-text">Drop a song or riff here, or click to choose</span>
-          </label>
+          </div>
           <div class="row">
             <label class="radio"><input type="radio" name="kind" value="song" checked> Full song</label>
             <label class="radio"><input type="radio" name="kind" value="riff"> Riff</label>
@@ -43,10 +63,17 @@
 
     <main id="main">
       <div class="empty">
-        <h1>Start from a reference</h1>
-        <p>Upload a full song or a riff you like. The app finds its tempo, key, chords and sections,
-          writes out the guitar part as tab, and then helps you write new music from it, either
-          as notes first (exact, playable tabs) or as audio from an AI model.</p>
+        <h1>What do you want to make?</h1>
+        <div class="start-grid">
+          <button type="button" class="start-card" data-start="upload">
+            <strong>Start from a song or riff</strong>
+            <span>Upload something you like. The app finds its tempo, key, chords and tuning, writes its guitar part as tab, and helps you write new music from it.</span>
+          </button>
+          <button type="button" class="start-card" data-start="prompt">
+            <strong>Start from a prompt</strong>
+            <span>Describe the music, pick a tempo and key, and compose or generate from there. No upload needed.</span>
+          </button>
+        </div>
       </div>
     </main>
   </div>

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import logging
 import shutil
 from pathlib import Path
 
@@ -81,6 +82,45 @@ async def create_project(file: UploadFile = File(...), kind: str = Form("song"),
     return {"project": store.get_project(pid), "job": job}
 
 
+class SketchBody(BaseModel):
+    name: str = ""
+    bpm: float = 120
+    key: str = "E minor"
+    time_sig: list[int] = [4, 4]
+    tuning: str | dict = "standard"
+    bass_tuning: str | dict = "bass4_standard"
+    capo: int = 0
+    description: str = ""
+
+
+@app.post("/api/projects/sketch")
+def create_sketch(body: SketchBody):
+    """A project with no reference audio: you describe the music and create from that."""
+    if not 30 <= body.bpm <= 300:
+        raise HTTPException(400, "tempo must be 30-300 BPM")
+    proj = store.create_project(body.name.strip() or "Untitled sketch", "sketch")
+    analysis = {"bpm": body.bpm, "key": body.key, "time_sig": body.time_sig, "bpm_alternatives": [],
+                "beat_times": [], "chords": [], "sections": [], "duration_s": 0, "downbeat_offset": 0,
+                "key_runner_up": "", "a4_offset_cents": 0}
+    settings = {"tuning": body.tuning, "bass_tuning": body.bass_tuning, "capo": body.capo,
+                "style": body.description.strip()}
+    store.update_project(proj["id"], status="ready", analysis=analysis, settings=settings,
+                         n_bars=0, chords_by_bar=[])
+    return get_project(proj["id"])
+
+
+class ClientLog(BaseModel):
+    message: str
+    detail: str = ""
+
+
+@app.post("/api/client-log")
+def client_log(body: ClientLog):
+    """Errors from the interface, written to the app log so they can be diagnosed."""
+    logging.getLogger("musicapp.ui").error("%s %s", body.message[:2000], body.detail[:4000])
+    return {"ok": True}
+
+
 @app.get("/api/projects/{pid}")
 def get_project(pid: str):
     proj = _project_or_404(pid)
@@ -108,14 +148,15 @@ def update_project(pid: str, body: ProjectSettings):
     name = changes.pop("name", None)
     settings = {**proj.get("settings", {}), **changes}
     store.update_project(pid, settings=settings, **({"name": name} if name else {}))
-    if proj.get("status") == "ready" and changes:
+    if proj.get("status") == "ready" and changes and proj.get("kind") != "sketch":
         pipeline.build_reference_score(pid)  # fast: re-quantise and re-tab
     return get_project(pid)
 
 
 @app.post("/api/projects/{pid}/reanalyse")
 def reanalyse(pid: str):
-    _project_or_404(pid)
+    if _project_or_404(pid).get("kind") == "sketch":
+        raise HTTPException(400, "a sketch has no reference to analyse")
     job = jobs.submit("analyse", lambda p: pipeline.process_reference(pid, p),
                       on_error=lambda msg: store.update_project(pid, status="error", error=msg),
                       meta={"project": pid})

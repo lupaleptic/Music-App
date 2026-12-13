@@ -54,9 +54,11 @@ def main() -> None:
         return
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+    webview.settings["OPEN_DEVTOOLS_IN_DEBUG"] = False
     webview.create_window("Riffsmith", url, width=1400, height=950, min_size=(900, 600),
                           text_select=True, background_color="#121417")
-    webview.start()
+    # debug=True adds "Inspect Element" to the right-click menu, for diagnosing problems.
+    webview.start(debug=True)
     server.should_exit = True
 
 

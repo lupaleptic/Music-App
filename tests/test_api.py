@@ -123,3 +123,19 @@ def test_audio_take_fixes_tempo_and_transcribes(project):
         assert "Instruments: crunchy overdriven electric guitar, punchy rock drum kit." in t["report"]["prompt"]
     finally:
         REGISTRY.pop("fake")
+
+
+def test_sketch_project_from_a_prompt():
+    r = client.post("/api/projects/sketch", json={"name": "Idea", "description": "moody clean arpeggios",
+                                                  "bpm": 90, "key": "D minor", "time_sig": [3, 4], "tuning": "dadgad"})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["kind"] == "sketch" and p["status"] == "ready" and p["settings"]["style"] == "moody clean arpeggios"
+    r = client.post(f"/api/projects/{p['id']}/compose", json={
+        "mode": "new_section", "bars": 4, "use_seed": False, "instruments": ["guitar_clean", "bass_electric", "drums_rock"]})
+    assert r.status_code == 200, r.text
+    wait(r.json()["job"])
+    t = client.get(f"/api/projects/{p['id']}/takes/{r.json()['take']['id']}").json()
+    assert t["status"] == "ready" and t["time_sig"] == [3, 4] and t["key"] == "D minor"
+    assert client.post(f"/api/projects/{p['id']}/reanalyse").status_code == 400
+    assert client.post("/api/client-log", json={"message": "test"}).json()["ok"]
