@@ -16,4 +16,5 @@ pyguitarpro>=0.10
 onnxruntime>=1.17
 setuptools<81  # resampy still imports pkg_resources
 anthropic>=0.80
+pywebview>=5.0  # native window for the desktop app
 pytest>=8

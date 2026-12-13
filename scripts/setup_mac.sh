@@ -45,6 +45,9 @@ fi
 
 [[ -f .env ]] || cp .env.example .env
 
+echo "==> Creating Riffsmith.app"
+scripts/make_mac_app.sh
+
 echo
-echo "Done. Start the app with: scripts/run.sh"
+echo "Done. Open Riffsmith from your Applications folder (or run scripts/run.sh to use it in a browser)."
 [[ $WITH_AI == 1 ]] || echo "For stem separation and local generation run: scripts/setup_mac.sh --with-ai"

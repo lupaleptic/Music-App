@@ -15,17 +15,28 @@ A personal instrumental workstation that runs on your Mac. You start from a refe
 
 Suno is reserved as a slot in the model list (`suno_v4`) for later. Lyrics are not included yet.
 
-## Setup (macOS, Apple Silicon)
+## Install on your Mac (Apple Silicon)
 
-You need [Homebrew](https://brew.sh). Then, in this folder:
+1. Install [Homebrew](https://brew.sh) if you don't have it.
+2. Open Terminal and paste:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/lupaleptic/Music-App/main/scripts/install.sh | bash
+   ```
+
+This downloads the app to `~/Riffsmith`, installs everything it needs (about 3 GB, including stem separation and the local AI model), and puts **Riffsmith** in your Applications folder. Open it like any other app, or drag it to the Dock. It opens in its own window; closing the window quits it.
+
+To update later, run the same command again.
+
+If you've already downloaded the code, you can run the steps yourself:
 
 ```bash
-scripts/setup_mac.sh            # core app: analysis, tabs, compose, exports
-scripts/setup_mac.sh --with-ai  # also Demucs stem separation and local MusicGen (~3 GB)
-scripts/run.sh                  # starts the app and opens http://127.0.0.1:8765
+scripts/setup_mac.sh --with-ai   # install everything and create Riffsmith.app
+scripts/setup_mac.sh             # lighter install: no stem separation or local model
+scripts/run.sh                   # alternative: run it in your browser at http://127.0.0.1:8765
 ```
 
-The setup script installs Python 3.11, ffmpeg, Rubber Band (better time-stretching), FluidSynth (renders compose takes with a SoundFont), Node (fetches the tab viewer), and the Python packages, into a local `.venv`.
+Setup installs Python 3.11, ffmpeg, Rubber Band (better time-stretching), FluidSynth (renders compose takes with a SoundFont) and Node (fetches the tab viewer), and puts the Python packages in a local `.venv`. If the app doesn't open, its log is at `~/Library/Logs/Riffsmith.log`.
 
 ### Optional keys
 
