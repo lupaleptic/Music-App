@@ -1,0 +1,8 @@
+{
+  "name": "riffsmith-frontend",
+  "private": true,
+  "description": "Static front end; npm is only used to fetch the alphaTab tab renderer.",
+  "dependencies": {
+    "@coderline/alphatab": "^1.6.0"
+  }
+}

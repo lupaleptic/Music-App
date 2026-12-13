@@ -1,0 +1,8 @@
+# Optional extras for stem separation and local generation (~3 GB download).
+# torch/torchaudio are held below 2.9: Demucs saves audio through torchaudio's
+# older backends, which 2.9 removed.
+torch>=2.5,<2.9
+torchaudio>=2.5,<2.9
+demucs==4.0.1
+transformers>=4.45
+pyrubberband>=0.4
